@@ -14,9 +14,14 @@ use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Baked-in repo slug. The manager pulls manifest.json and module files
-/// from here; branch selection happens at runtime.
-const REPO: &str = "rfrazier716/fotonix-rogue-addon";
+/// Repo slug baked in at build time. CI sets FOTONIX_REPO from the
+/// repo variable of the same name, falling back to the repository the
+/// workflow runs in, so a fork's build points at the fork with no code
+/// change. Local builds without the env var get rfrazier716's repo.
+const REPO: &str = match option_env!("FOTONIX_REPO") {
+    Some(slug) => slug,
+    None => "rfrazier716/fotonix-rogue-addon",
+};
 
 #[derive(Deserialize, Clone)]
 struct Manifest {

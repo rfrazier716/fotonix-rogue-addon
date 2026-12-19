@@ -22,6 +22,11 @@ jobs:
 
       - name: Build manager
         working-directory: manager
+        env:
+          # Baked into the binary as const REPO. Set the FOTONIX_REPO
+          # repo variable to override; defaults to this repository, so
+          # forks build a manager that points at themselves.
+          FOTONIX_REPO: ${{ vars.FOTONIX_REPO || github.repository }}
         run: cargo build --release
 
       - name: Package
