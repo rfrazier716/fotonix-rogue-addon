@@ -21,9 +21,10 @@ find_candidates() {
     )
     for root in "${roots[@]}"; do
         [ -d "$root" ] || continue
+        # Direct layout, plus one flavor folder in between (_classic_,
+        # _classic_era_, _retail_, or a custom Forever folder name).
         find "$root" -maxdepth 8 -type d -path "*World of Warcraft*/Interface/AddOns" 2>/dev/null
-        find "$root" -maxdepth 8 -type d -path "*World of Warcraft*/_classic_/Interface/AddOns" 2>/dev/null
-        find "$root" -maxdepth 8 -type d -path "*World of Warcraft*/_retail_/Interface/AddOns" 2>/dev/null
+        find "$root" -maxdepth 9 -type d -path "*World of Warcraft*/*/Interface/AddOns" 2>/dev/null
     done | sort -u
 }
 
@@ -58,6 +59,10 @@ choose_path() {
             echo "  $((i + 1))) ${candidates[$i]}" >&2
         done
         read -rp "Pick one [1-${#candidates[@]}]: " pick
+        if ! [[ "$pick" =~ ^[0-9]+$ ]] || [ "$pick" -lt 1 ] || [ "$pick" -gt "${#candidates[@]}" ]; then
+            echo "Invalid pick: $pick" >&2
+            exit 1
+        fi
         echo "${candidates[$((pick - 1))]}"
     fi
 }

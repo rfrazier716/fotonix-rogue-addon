@@ -1,4 +1,4 @@
--- FotonixRogue 0.3.0
+-- FotonixRogue 0.3.1
 -- rfrazier716's custom Combat Rogue alerts:
 --  1. Interrupt window: watches target/focus casts, shows a cast bar with a
 --     tick marking the late-interrupt window, flashes, and recommends Kick,
@@ -274,6 +274,11 @@ local RIPOSTE_ID = 14251
 local riposteFrame, riposteLabel, riposteSub, riposteBg
 local riposteSince, riposteSounded
 local riposteTestUntil = 0
+-- IsUsableSpell's second return only says "not enough resource"; it does
+-- not prove Riposte procced. Track the parry itself via the combat log so
+-- the dim "procced but short on energy" state cannot false-fire whenever
+-- energy dips under 10 in combat. Riposte stays usable ~5s after a parry.
+local riposteProcUntil = 0
 
 local function spellUsable(spellID)
     if C_Spell and C_Spell.IsSpellUsable then
@@ -348,8 +353,16 @@ local function riposteOnUpdate(_, dt)
             riposteSounded = true
             if PlaySound then PlaySound(8959) end
         end
-    elseif noEnergy and spellKnown(RIPOSTE_ID) and UnitAffectingCombat("player") then
-        -- Parried, but short on the 10 energy. Show dim so you know it procced.
+    elseif noEnergy and now < riposteProcUntil and spellKnown(RIPOSTE_ID)
+        and UnitAffectingCombat("player") then
+        -- Parried within the proc window, but short on the 10 energy, and
+        -- Riposte is not on cooldown (i.e. not already spent). Show dim.
+        local start, duration = spellCooldown(RIPOSTE_ID)
+        if start + duration - now > 0.05 then
+            riposteFrame:Hide()
+            riposteSince = nil
+            return
+        end
         riposteFrame:Show()
         riposteLabel:SetTextColor(0.7, 0.7, 0.7)
         riposteBg:SetColorTexture(0, 0, 0, 0.55)
@@ -371,6 +384,27 @@ local function wakeRiposte()
     end
 end
 
+local function onCombatLog()
+    if not CombatLogGetCurrentEventInfo then return end
+    local _, subevent, _, _, _, _, _, destGUID, _, _, _, a, b, c =
+        CombatLogGetCurrentEventInfo()
+    if destGUID ~= UnitGUID("player") then return end
+    -- SWING_MISSED: a = missType. SPELL/RANGE_MISSED: a/b/c = spell id,
+    -- name, school, and missType follows, so re-read that position.
+    local missType
+    if subevent == "SWING_MISSED" then
+        missType = a
+    elseif subevent == "SPELL_MISSED" or subevent == "RANGE_MISSED" then
+        missType = select(15, CombatLogGetCurrentEventInfo())
+    else
+        return
+    end
+    if missType == "PARRY" then
+        riposteProcUntil = GetTime() + 5
+        wakeRiposte()
+    end
+end
+
 ----------------------------------------------------------------------
 -- Init and slash commands
 ----------------------------------------------------------------------
@@ -387,8 +421,24 @@ loader:SetScript("OnEvent", function(_, _, loadedAddon)
     buildUI()
     buildRiposteUI()
     riposteFrame:RegisterEvent("PLAYER_REGEN_DISABLED") -- entered combat
-    riposteFrame:SetScript("OnEvent", wakeRiposte)
-    if UnitAffectingCombat("player") then wakeRiposte() end
+    riposteFrame:RegisterEvent("PLAYER_REGEN_ENABLED") -- left combat
+    -- Combat-log parry tracking is registered only in combat, so idle
+    -- cost stays zero; in combat it is one GUID compare per log event.
+    riposteFrame:SetScript("OnEvent", function(self, event)
+        if event == "COMBAT_LOG_EVENT_UNFILTERED" then
+            onCombatLog()
+        elseif event == "PLAYER_REGEN_DISABLED" then
+            self:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+            wakeRiposte()
+        else -- PLAYER_REGEN_ENABLED
+            self:UnregisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+            riposteProcUntil = 0
+        end
+    end)
+    if UnitAffectingCombat("player") then
+        riposteFrame:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
+        wakeRiposte()
+    end
 
     -- Event-driven wake-up: OnUpdate only runs while a cast is actually in
     -- progress. Idle cost is zero; during a cast we poll per frame because
