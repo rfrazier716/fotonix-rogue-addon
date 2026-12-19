@@ -30,6 +30,8 @@ struct Module {
 
 struct App {
     repo: String,
+    branch: String,
+    branches: Vec<String>,
     manifest: Option<Manifest>,
     addons_candidates: Vec<PathBuf>,
     selected: usize,
@@ -120,17 +122,49 @@ impl App {
     fn new() -> Self {
         let mut app = App {
             repo: load_repo(),
+            branch: std::env::var("FOTONIX_BRANCH").unwrap_or_else(|_| "main".into()),
+            branches: vec!["main".into()],
             manifest: None,
             addons_candidates: find_addons_candidates(),
             selected: 0,
             status: String::new(),
         };
+        app.refresh_branches();
         app.refresh_manifest();
         app
     }
 
     fn raw_base(&self) -> String {
-        format!("https://raw.githubusercontent.com/{}/main/", self.repo)
+        format!(
+            "https://raw.githubusercontent.com/{}/{}/",
+            self.repo, self.branch
+        )
+    }
+
+    /// Branch list from the GitHub API. PR branches in this repo show up
+    /// here too, so selecting one installs that PR's addon code.
+    /// (Fork PRs live in the fork; point FOTONIX_REPO at the fork for those.)
+    fn refresh_branches(&mut self) {
+        #[derive(Deserialize)]
+        struct Branch {
+            name: String,
+        }
+        let url = format!(
+            "https://api.github.com/repos/{}/branches?per_page=100",
+            self.repo
+        );
+        if let Ok(resp) = ureq::get(&url).set("User-Agent", "fotonix-manager").call() {
+            if let Ok(text) = resp.into_string() {
+                if let Ok(list) = serde_json::from_str::<Vec<Branch>>(&text) {
+                    if !list.is_empty() {
+                        self.branches = list.into_iter().map(|b| b.name).collect();
+                        if !self.branches.contains(&self.branch) {
+                            self.branch = self.branches[0].clone();
+                        }
+                    }
+                }
+            }
+        }
     }
 
     fn refresh_manifest(&mut self) {
@@ -184,11 +218,16 @@ impl App {
                 }
             }
         }
+        let _ = fs::write(
+            dest.join(".fotonix-branch"),
+            format!("branch={}\nversion={}\n", self.branch, module.version),
+        );
         save_addons_path(&addons);
         self.status = format!(
-            "Installed {} {} to {}. Restart WoW or relog, then enable it in the AddOns list.",
+            "Installed {} {} from branch '{}' to {}. Restart WoW or relog, then enable it in the AddOns list.",
             module.name,
             module.version,
+            self.branch,
             dest.display()
         );
     }
@@ -213,6 +252,25 @@ impl eframe::App for App {
             ui.label(format!("Repo: {}", self.repo));
             ui.separator();
 
+            ui.horizontal(|ui| {
+                ui.label("Branch (PR branches included):");
+                let mut changed = false;
+                egui::ComboBox::from_id_salt("branch")
+                    .selected_text(self.branch.clone())
+                    .show_ui(ui, |ui| {
+                        for b in self.branches.clone() {
+                            if ui
+                                .selectable_value(&mut self.branch, b.clone(), &b)
+                                .changed()
+                            {
+                                changed = true;
+                            }
+                        }
+                    });
+                if changed {
+                    self.refresh_manifest();
+                }
+            });
             ui.label("WoW AddOns folder (in your Proton prefix):");
             if self.addons_candidates.is_empty() {
                 ui.colored_label(
@@ -235,8 +293,9 @@ impl eframe::App for App {
                     });
             }
 
-            if ui.button("Refresh module list").clicked() {
+            if ui.button("Refresh branches and modules").clicked() {
                 self.addons_candidates = find_addons_candidates();
+                self.refresh_branches();
                 self.refresh_manifest();
             }
             ui.separator();
@@ -268,7 +327,23 @@ impl eframe::App for App {
                             self.uninstall(module);
                         }
                         if installed {
-                            ui.colored_label(egui::Color32::GREEN, "installed");
+                            let marker = self
+                                .addons_dir()
+                                .and_then(|d| {
+                                    fs::read_to_string(
+                                        d.join(&module.id).join(".fotonix-branch"),
+                                    )
+                                    .ok()
+                                })
+                                .unwrap_or_default();
+                            let branch = marker
+                                .lines()
+                                .find_map(|l| l.strip_prefix("branch="))
+                                .unwrap_or("unknown");
+                            ui.colored_label(
+                                egui::Color32::GREEN,
+                                format!("installed (branch: {branch})"),
+                            );
                         }
                     });
                 });
