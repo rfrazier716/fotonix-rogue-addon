@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Fotonix Manager
+Comment=Install and update FotonixRogue WoW addon modules
+Exec=/home/deck/.local/bin/fotonix-manager
+Icon=applications-games
+Terminal=false
+Categories=Game;Utility;

@@ -1,0 +1,293 @@
+//! Fotonix Manager: a tiny egui app for installing/uninstalling rfrazier716's
+//! WoW addon modules into a Steam Deck Proton prefix.
+//!
+//! Flow: fetch manifest.json from the GitHub repo (raw), list modules,
+//! Install downloads that module's files into <AddOns>/<ModuleId>/,
+//! Uninstall deletes that folder. The AddOns path is auto-detected
+//! (Steam compatdata, Lutris, Heroic, Bottles) and remembered.
+//!
+//! Repo is configured by FOTONIX_REPO=owner/repo, or a line
+//! `repo = "owner/repo"` in ~/.config/fotonix-manager/config.toml.
+
+use eframe::egui;
+use serde::Deserialize;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Deserialize, Clone)]
+struct Manifest {
+    modules: Vec<Module>,
+}
+
+#[derive(Deserialize, Clone)]
+struct Module {
+    id: String,
+    name: String,
+    description: String,
+    version: String,
+    files: Vec<String>,
+}
+
+struct App {
+    repo: String,
+    manifest: Option<Manifest>,
+    addons_candidates: Vec<PathBuf>,
+    selected: usize,
+    status: String,
+}
+
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var("HOME").unwrap_or_default())
+}
+
+fn config_path() -> PathBuf {
+    home().join(".config/fotonix-manager/config.toml")
+}
+
+fn saved_addons_path() -> Option<PathBuf> {
+    let p = home().join(".config/fotonix-rogue/addons-path");
+    let s = fs::read_to_string(p).ok()?;
+    let path = PathBuf::from(s.trim());
+    path.is_dir().then_some(path)
+}
+
+fn save_addons_path(path: &Path) {
+    let dir = home().join(".config/fotonix-rogue");
+    let _ = fs::create_dir_all(&dir);
+    let _ = fs::write(dir.join("addons-path"), path.display().to_string());
+}
+
+fn load_repo() -> String {
+    if let Ok(r) = std::env::var("FOTONIX_REPO") {
+        return r;
+    }
+    if let Ok(text) = fs::read_to_string(config_path()) {
+        for line in text.lines() {
+            if let Some(rest) = line.trim().strip_prefix("repo") {
+                if let Some(val) = rest.split('=').nth(1) {
+                    return val.trim().trim_matches('"').to_string();
+                }
+            }
+        }
+    }
+    "rfrazier716/fotonix-rogue-addon".to_string()
+}
+
+/// Walk a root a few levels deep looking for .../Interface/AddOns folders
+/// under a World of Warcraft install.
+fn scan(root: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    if depth == 0 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(root) else { return };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let s = path.to_string_lossy();
+        if s.contains("World of Warcraft") && s.ends_with("Interface/AddOns") {
+            out.push(path.clone());
+        }
+        scan(&path, depth - 1, out);
+    }
+}
+
+fn find_addons_candidates() -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if let Some(saved) = saved_addons_path() {
+        out.push(saved);
+    }
+    let h = home();
+    let roots = [
+        h.join(".steam/steam/steamapps/compatdata"),
+        h.join(".local/share/Steam/steamapps/compatdata"),
+        h.join("Games"),
+        h.join(".local/share/lutris"),
+        h.join(".var/app/com.usebottles.bottles/data/bottles/bottles"),
+    ];
+    for root in &roots {
+        if root.is_dir() {
+            scan(root, 8, &mut out);
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+impl App {
+    fn new() -> Self {
+        let mut app = App {
+            repo: load_repo(),
+            manifest: None,
+            addons_candidates: find_addons_candidates(),
+            selected: 0,
+            status: String::new(),
+        };
+        app.refresh_manifest();
+        app
+    }
+
+    fn raw_base(&self) -> String {
+        format!("https://raw.githubusercontent.com/{}/main/", self.repo)
+    }
+
+    fn refresh_manifest(&mut self) {
+        let url = format!("{}manifest.json", self.raw_base());
+        match ureq::get(&url).call() {
+            Ok(resp) => match resp.into_string() {
+                Ok(text) => match serde_json::from_str::<Manifest>(&text) {
+                    Ok(m) => {
+                        self.status = format!("Loaded {} module(s) from {}", m.modules.len(), self.repo);
+                        self.manifest = Some(m);
+                    }
+                    Err(e) => self.status = format!("Manifest parse error: {e}"),
+                },
+                Err(e) => self.status = format!("Manifest read error: {e}"),
+            },
+            Err(e) => self.status = format!("Could not fetch {url}: {e}"),
+        }
+    }
+
+    fn addons_dir(&self) -> Option<PathBuf> {
+        self.addons_candidates.get(self.selected).cloned()
+    }
+
+    fn install(&mut self, module: &Module) {
+        let Some(addons) = self.addons_dir() else {
+            self.status = "No AddOns folder selected.".into();
+            return;
+        };
+        let dest = addons.join(&module.id);
+        if let Err(e) = fs::create_dir_all(&dest) {
+            self.status = format!("Could not create {}: {e}", dest.display());
+            return;
+        }
+        for file in &module.files {
+            let url = format!("{}{}", self.raw_base(), file);
+            let file_name = Path::new(file).file_name().unwrap_or_default();
+            match ureq::get(&url).call() {
+                Ok(resp) => {
+                    let mut bytes = Vec::new();
+                    use std::io::Read;
+                    if resp.into_reader().read_to_end(&mut bytes).is_ok() {
+                        if let Err(e) = fs::write(dest.join(file_name), bytes) {
+                            self.status = format!("Write failed for {file}: {e}");
+                            return;
+                        }
+                    }
+                }
+                Err(e) => {
+                    self.status = format!("Download failed for {file}: {e}");
+                    return;
+                }
+            }
+        }
+        save_addons_path(&addons);
+        self.status = format!(
+            "Installed {} {} to {}. Restart WoW or relog, then enable it in the AddOns list.",
+            module.name,
+            module.version,
+            dest.display()
+        );
+    }
+
+    fn uninstall(&mut self, module: &Module) {
+        let Some(addons) = self.addons_dir() else { return };
+        let dest = addons.join(&module.id);
+        match fs::remove_dir_all(&dest) {
+            Ok(()) => self.status = format!("Removed {}.", dest.display()),
+            Err(e) => self.status = format!("Could not remove {}: {e}", dest.display()),
+        }
+    }
+}
+
+impl eframe::App for App {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Big text and buttons: usable with trackpad/controller in Gaming Mode.
+        ctx.set_pixels_per_point(1.4);
+
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.heading("Fotonix Manager");
+            ui.label(format!("Repo: {}", self.repo));
+            ui.separator();
+
+            ui.label("WoW AddOns folder (in your Proton prefix):");
+            if self.addons_candidates.is_empty() {
+                ui.colored_label(
+                    egui::Color32::RED,
+                    "None found. Install WoW first, or set the path with install.sh.",
+                );
+            } else {
+                let current = self
+                    .addons_candidates
+                    .get(self.selected)
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default();
+                egui::ComboBox::from_id_salt("addons_path")
+                    .selected_text(current)
+                    .width(560.0)
+                    .show_ui(ui, |ui| {
+                        for (i, path) in self.addons_candidates.iter().enumerate() {
+                            ui.selectable_value(&mut self.selected, i, path.display().to_string());
+                        }
+                    });
+            }
+
+            if ui.button("Refresh module list").clicked() {
+                self.addons_candidates = find_addons_candidates();
+                self.refresh_manifest();
+            }
+            ui.separator();
+
+            let modules: Vec<Module> = self
+                .manifest
+                .as_ref()
+                .map(|m| m.modules.clone())
+                .unwrap_or_default();
+
+            for module in &modules {
+                ui.group(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.strong(&module.name);
+                        ui.label(format!("v{}", module.version));
+                    });
+                    ui.label(&module.description);
+
+                    let installed = self
+                        .addons_dir()
+                        .map(|d| d.join(&module.id).is_dir())
+                        .unwrap_or(false);
+                    ui.horizontal(|ui| {
+                        let label = if installed { "Reinstall / Update" } else { "Install" };
+                        if ui.button(label).clicked() {
+                            self.install(module);
+                        }
+                        if installed && ui.button("Uninstall").clicked() {
+                            self.uninstall(module);
+                        }
+                        if installed {
+                            ui.colored_label(egui::Color32::GREEN, "installed");
+                        }
+                    });
+                });
+            }
+
+            ui.separator();
+            ui.label(&self.status);
+        });
+    }
+}
+
+fn main() -> eframe::Result<()> {
+    let options = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default().with_inner_size([760.0, 560.0]),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "Fotonix Manager",
+        options,
+        Box::new(|_cc| Ok(Box::new(App::new()))),
+    )
+}

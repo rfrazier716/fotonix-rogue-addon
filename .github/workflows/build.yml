@@ -1,0 +1,43 @@
+name: build-manager
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+jobs:
+  build:
+    # ubuntu-22.04 for older glibc, so the binary runs on SteamOS.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install GUI build deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libwayland-dev libgl1-mesa-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Build manager
+        working-directory: manager
+        run: cargo build --release
+
+      - name: Package
+        run: |
+          mkdir -p dist
+          cp manager/target/release/fotonix-manager dist/
+          cp fotonix-manager.desktop dist/
+          tar -czf fotonix-manager-linux-x86_64.tar.gz -C dist .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fotonix-manager-linux-x86_64
+          path: fotonix-manager-linux-x86_64.tar.gz
+
+      - name: Release on tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: fotonix-manager-linux-x86_64.tar.gz
