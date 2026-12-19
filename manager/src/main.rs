@@ -6,13 +6,17 @@
 //! Uninstall deletes that folder. The AddOns path is auto-detected
 //! (Steam compatdata, Lutris, Heroic, Bottles) and remembered.
 //!
-//! Repo is configured by FOTONIX_REPO=owner/repo, or a line
-//! `repo = "owner/repo"` in ~/.config/fotonix-manager/config.toml.
+//! The repo slug is baked in as REPO below. FOTONIX_REPO=owner/repo
+//! overrides it, e.g. to test a fork PR.
 
 use eframe::egui;
 use serde::Deserialize;
 use std::fs;
 use std::path::{Path, PathBuf};
+
+/// Baked-in repo slug. The manager pulls manifest.json and module files
+/// from here; branch selection happens at runtime.
+const REPO: &str = "rfrazier716/fotonix-rogue-addon";
 
 #[derive(Deserialize, Clone)]
 struct Manifest {
@@ -72,7 +76,7 @@ fn load_repo() -> String {
             }
         }
     }
-    "rfrazier716/fotonix-rogue-addon".to_string()
+    REPO.to_string()
 }
 
 /// Walk a root a few levels deep looking for .../Interface/AddOns folders
