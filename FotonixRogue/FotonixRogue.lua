@@ -32,33 +32,21 @@ local frame, bg, bar, tick, label, sublabel
 local currentCastID, soundedFor
 
 ----------------------------------------------------------------------
--- API compatibility shims (Classic Era vs retail-based clients)
+-- Classic API only. No retail C_Spell shims: this addon targets
+-- Classic / Forever, and one API surface is easier to reason about.
 ----------------------------------------------------------------------
 
 local function spellCooldown(spellID)
-    if C_Spell and C_Spell.GetSpellCooldown then
-        local info = C_Spell.GetSpellCooldown(spellID)
-        if info then return info.startTime, info.duration end
-        return 0, 0
-    end
     local start, duration = GetSpellCooldown(spellID)
     return start or 0, duration or 0
 end
 
 local function spellKnown(spellID)
-    if C_Spell and C_Spell.IsSpellKnown then
-        return C_Spell.IsSpellKnown(spellID)
-    end
-    if IsPlayerSpell then return IsPlayerSpell(spellID) end
-    return true
+    return IsPlayerSpell(spellID)
 end
 
 local function spellInRange(spellID, unit)
-    if C_Spell and C_Spell.IsSpellInRange then
-        return C_Spell.IsSpellInRange(spellID, unit)
-    end
-    if IsSpellInRange then return IsSpellInRange(spellID, unit) end
-    return nil
+    return IsSpellInRange(spellID, unit)
 end
 
 local function energy()
@@ -66,12 +54,7 @@ local function energy()
 end
 
 local function comboPoints()
-    if UnitPower then
-        local cp = UnitPower("player", 4) -- 4 = Combo Points on newer clients
-        if cp and cp > 0 then return cp end
-    end
-    if GetComboPoints then return GetComboPoints("player", "target") or 0 end
-    return 0
+    return GetComboPoints("player", "target") or 0
 end
 
 ----------------------------------------------------------------------
@@ -281,11 +264,7 @@ local riposteTestUntil = 0
 local riposteProcUntil = 0
 
 local function spellUsable(spellID)
-    if C_Spell and C_Spell.IsSpellUsable then
-        return C_Spell.IsSpellUsable(spellID)
-    end
-    if IsUsableSpell then return IsUsableSpell(spellID) end
-    return false, false
+    return IsUsableSpell(spellID)
 end
 
 local function buildRiposteUI()

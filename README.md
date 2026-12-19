@@ -1,6 +1,7 @@
 # FotonixRogue
 
-rfrazier716's custom Combat Rogue addon for WoW Forever. Two alerts:
+rfrazier716's custom Combat Rogue addon for WoW Classic / Forever.
+Classic API only; no retail support. Two alerts:
 
 1. **Interrupt window** - when your target (or focus) casts, a bar shows the
    cast with a tick at the late-interrupt window (last 0.6s, capped at 30% of
