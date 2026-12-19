@@ -1,0 +1,8 @@
+## Interface: 11507
+## Title: FotonixRogue
+## Notes: rfrazier716's Combat Rogue alerts: interrupt window (Kick/Gouge/Kidney/Blind) and Riposte proc.
+## Author: rfrazier716
+## Version: 0.3.0
+## SavedVariables: FotonixRogueDB
+
+FotonixRogue.lua
