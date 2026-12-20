@@ -58,6 +58,47 @@ is one tap from Desktop Mode.
 - `/fr sound` - toggle warning sounds
 - `/fr window 0.6` - seconds before cast end when the flash starts
 
+## FotonixGather (herbalism spawn pins)
+
+Separate addon in this repo, installed alongside FotonixRogue by
+`install.sh` and the manager (each can be installed/uninstalled on its
+own in the manager). It pins herb spawn points on the world map and
+minimap, colored by skill band for your Herbalism skill
+(red/orange/yellow/green/grey), with a draggable nearest-herb readout.
+
+**Pins are possible spawn points, not live nodes.** A pin means a herb
+can spawn there; it may have been picked or not be up. Addons cannot
+ask the game where live nodes are.
+
+Spawn data comes from the [TrepDB](https://www.curseforge.com/wow/addons/trepdb)
+addon (optional dependency, GPL-3.0): install and enable TrepDB or
+FotonixGather shows no pins and says so in chat. No TrepDB data is
+bundled here; see `FotonixGather/NOTICE.md` for attribution. The
+manager surfaces the dependency and links to CurseForge; it does not
+download third-party addons.
+
+Spots where you actually gather a known herb are remembered and nearby
+pins dim for 15 minutes (configurable), so you can see where you have
+already swept.
+
+Commands:
+
+- `/fg on` / `/fg off` - all pins
+- `/fg world` / `/fg minimap` / `/fg nearest` - toggle each display
+- `/fg grey` - toggle hiding grey (no skill-up) herbs
+- `/fg red` - toggle hiding red (too high skill) herbs; hidden by default
+- `/fg herb <name>` / `/fg herb all` - filter to one herb in this zone
+- `/fg dim <minutes>` - how long gathered spots stay dimmed
+- `/fg mark` - mark this spot as gathered; `/fg clear` forgets records
+- `/fg status` - TrepDB state, skill, node count, current filters
+
+The minimap button toggles pins (left-click), cycles the herb filter
+for the current zone (right-click), and drags to reposition.
+
+Not yet tested in game. Logic (skill bands, TrepDB route decoding,
+filters, nearest, dimming) is unit-tested outside the game:
+`lua5.1 tests/test_logic.lua`.
+
 ## Performance
 
 Event-driven: no per-frame work while idle or out of combat. During a cast

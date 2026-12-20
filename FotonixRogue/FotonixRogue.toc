@@ -1,4 +1,4 @@
-## Interface: 11507
+## Interface: 16001
 ## Title: FotonixRogue
 ## Notes: rfrazier716's Combat Rogue alerts: interrupt window (Kick/Gouge/Kidney/Blind) and Riposte proc.
 ## Author: rfrazier716

@@ -75,6 +75,24 @@ DEST="$DEST_PARENT/$ADDON"
 mkdir -p "$DEST"
 cp "$SRC/$ADDON.toc" "$SRC/$ADDON.lua" "$DEST/"
 echo "Installed $ADDON to: $DEST"
-echo "Restart WoW or log out to character select, enable $ADDON in the AddOns list,"
-echo "then in game run /fr test. If it shows out of date, tick 'Load out of date AddOns'"
-echo "or copy the ## Interface: number from a working addon's .toc into $ADDON.toc."
+
+# FotonixGather: separate herbalism addon, same repo/installer.
+# ADDONS="FotonixRogue" ./install.sh skips it.
+if [ "${ADDONS:-both}" != "FotonixRogue" ]; then
+    GATHER_SRC="$(cd "$(dirname "$0")" && pwd)/FotonixGather"
+    GATHER_DEST="$DEST_PARENT/FotonixGather"
+    mkdir -p "$GATHER_DEST"
+    cp "$GATHER_SRC/FotonixGather.toc" "$GATHER_SRC/Logic.lua" \
+        "$GATHER_SRC/FotonixGather.lua" "$GATHER_SRC/NOTICE.md" "$GATHER_DEST/"
+    echo "Installed FotonixGather to: $GATHER_DEST"
+    if [ ! -d "$DEST_PARENT/TrepDB" ]; then
+        echo "NOTE: FotonixGather needs the TrepDB addon for spawn data."
+        echo "Install it from https://www.curseforge.com/wow/addons/trepdb"
+        echo "and enable it, or FotonixGather will show no pins."
+    fi
+fi
+
+echo "Restart WoW or log out to character select, enable the addons in the AddOns list,"
+echo "then in game run /fr test and /fg status. If one shows out of date, tick"
+echo "'Load out of date AddOns' or copy the ## Interface: number from a working"
+echo "addon's .toc into its .toc."

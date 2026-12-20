@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: FotonixGather
+## Notes: rfrazier716's herbalism spawn-point pins (world map + minimap), powered by TrepDB. Pins are possible spawns, not live nodes.
+## Author: rfrazier716
+## Version: 0.1.0
+## OptionalDeps: TrepDB
+## SavedVariables: FotonixGatherDB
+
+Logic.lua
+FotonixGather.lua
