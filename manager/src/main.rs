@@ -30,6 +30,20 @@ struct Module {
     description: String,
     version: String,
     files: Vec<String>,
+    /// Third-party addons this module needs (e.g. TrepDB spawn data).
+    /// Surfaced in the UI with install instructions; never downloaded
+    /// by the manager.
+    #[serde(default)]
+    dependencies: Vec<Dependency>,
+}
+
+#[derive(Deserialize, Clone)]
+struct Dependency {
+    name: String,
+    /// Folder name to look for inside the AddOns directory.
+    folder: String,
+    url: String,
+    note: String,
 }
 
 struct App {
@@ -317,6 +331,28 @@ impl eframe::App for App {
                         ui.label(format!("v{}", module.version));
                     });
                     ui.label(&module.description);
+                    for dep in &module.dependencies {
+                        let dep_installed = self
+                            .addons_dir()
+                            .map(|d| d.join(&dep.folder).is_dir())
+                            .unwrap_or(false);
+                        if dep_installed {
+                            ui.colored_label(
+                                egui::Color32::GREEN,
+                                format!("Dependency {}: found in AddOns folder.", dep.name),
+                            );
+                        } else {
+                            ui.colored_label(
+                                egui::Color32::YELLOW,
+                                format!(
+                                    "Dependency {}: not found in AddOns folder.",
+                                    dep.name
+                                ),
+                            );
+                        }
+                        ui.label(&dep.note);
+                        ui.hyperlink_to(format!("Get {} (CurseForge)", dep.name), &dep.url);
+                    }
 
                     let installed = self
                         .addons_dir()
@@ -356,6 +392,25 @@ impl eframe::App for App {
             ui.separator();
             ui.label(&self.status);
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repo_manifest_parses_with_both_addons() {
+        let text = include_str!("../../manifest.json");
+        let manifest: Manifest = serde_json::from_str(text).expect("manifest parses");
+        let ids: Vec<&str> = manifest.modules.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["FotonixRogue", "FotonixGather"]);
+        let gather = &manifest.modules[1];
+        assert_eq!(gather.dependencies.len(), 1);
+        assert_eq!(gather.dependencies[0].folder, "TrepDB");
+        assert!(gather.files.iter().any(|f| f.ends_with("FotonixGather.toc")));
+        // Modules without a dependencies field still parse (serde default).
+        assert!(manifest.modules[0].dependencies.is_empty());
     }
 }
 
